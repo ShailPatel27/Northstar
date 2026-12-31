@@ -442,3 +442,25 @@ input[type=checkbox] { width: 17px; height: 17px; flex: none; accent-color: var(
   .chat header .icon-btn { width: 32px; }
   .history { padding-block: 12px; }
 }
+/* Workspace finder */
+#finder-open { margin-left: auto; width: auto; padding-inline: 12px; border: 1px solid var(--line); font-size: 13px; }
+#finder-open kbd { font: inherit; font-size: 11px; background: #edf2fa; padding: 2px 5px; border-radius: 4px; }
+#refresh { margin-left: 0; }
+.finder { width: min(580px, 94%); margin-top: min(12dvh, 112px); }
+.finder header { padding: 14px; }
+.finder section { max-height: 54dvh; overflow: auto; padding: 0 12px 12px; }
+.finder section button { display: flex; align-items: center; text-align: left; gap: 12px; padding: 12px; width: 100%; border-radius: 9px; font-size: 14px; }
+.finder section .icon { color: var(--blue); width: 17px; }
+.finder section small { margin-left: auto; flex: none; }
+.finder section button.selected, .finder section button:hover { background: var(--soft); }
+.finder section p { padding: 12px; }
+.finder > small { border-top: 1px solid var(--line); padding: 12px 22px; }
+@media (max-width: 800px) {
+  .topbar { gap: 0; }
+  #finder-open { width: 36px; padding: 0; border: none; }
+  #finder-open span, #finder-open kbd, .finder > small { display: none; }
+}
+@media (max-width: 365px) {
+  .profile .avatar { display: none; }
+  .topbar { right: 52px; }
+}

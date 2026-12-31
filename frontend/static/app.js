@@ -1,6 +1,7 @@
 import { cloud, app, state, icon, esc, initials, formatDate, selectChat, TOKEN_KEY, clearSession, request, loadWorkspace, toast, empty } from "./shared.js";
 import { renderDocuments, preview, fileName, downloadButton, download } from "./library.js";
 import { renderChat } from "./chat.js";
+import { findInWorkspace } from "./finder.js";
 import { renderAdmin } from "./admin.js";
 
 const brand = `<span class="brand"><img src="./assets/northstar%20logo%202%20no%20bg.png" alt="">Northstar</span>`;
@@ -33,6 +34,7 @@ function renderAuth(signup = false) {
           <button type="button" class="link" id="show-password">Show</button></span></label>
         ${invite ? `<input name="invite" type="hidden" value="${invite}">` : signup && cloud ?
           `<label class="sample-choice"><input name="samples" type="checkbox" value="yes" checked> Include three sample documents</label>` : ""}
+        ${signup && cloud ? `<small>Public prototype. Cloudflare processes uploads and questions. Use non-sensitive files only.</small>` : ""}
         <p class="error" role="alert"></p>
         <button class="btn primary" type="submit">${signup ? "Create account" : "Sign in"} ${icon("arrow")}</button>
       </form>
@@ -66,7 +68,7 @@ function renderAuth(signup = false) {
         method: "POST", body: JSON.stringify(trial ? {} : Object.fromEntries(new FormData(form)))
       });
       if (invite) history.replaceState(null, "", location.pathname);
-      state.token = cloud ? "cookie" : result.access_token;
+      state.token = cloud ? crypto.randomUUID() : result.access_token;
       localStorage.setItem(TOKEN_KEY, state.token);
       selectChat(null);
       await boot();
@@ -163,10 +165,12 @@ function render(question = "") {
         <button class="icon-btn" aria-label="Sign out" title="Sign out" id="logout">${icon("logout")}</button></div>
     </aside>
     <main><header class="topbar"><span>Workspace</span>${icon("chevron")}<strong>${label}</strong>
+      <button class="icon-btn" id="finder-open" title="Search workspace (Ctrl+K)" aria-label="Search workspace">${icon("search")}<span>Search workspace</span><kbd>Ctrl K</kbd></button>
       <button class="icon-btn" id="refresh" title="Refresh workspace" aria-label="Refresh workspace">${icon("refresh")}</button></header>
       <div id="page-content"></div>
     </main></div>`;
   app.querySelector("#logout").onclick = logout;
+  app.querySelector("#finder-open").onclick = openFinder;
   app.querySelector("#refresh").onclick = async event => {
     const button = event.currentTarget;
     button.disabled = true;
@@ -181,6 +185,26 @@ function render(question = "") {
   window.scrollTo(0, 0);
 }
 
+function openFinder() {
+  findInWorkspace(page => {
+    if (location.hash === "#" + page) render();
+    else location.hash = page;
+  });
+}
+
+window.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && state.user) {
+    event.preventDefault();
+    openFinder();
+  }
+});
+// Other tabs must discard the previous user's private UI when the session changes.
+window.addEventListener("storage", event => {
+  if ((event.key === TOKEN_KEY || event.key === null) && localStorage.getItem(TOKEN_KEY) !== state.token) {
+    location.reload();
+  }
+});
+
 app.addEventListener("click", event => {
   const button = event.target.closest("[data-download]");
   if (button) download(button);
@@ -194,7 +218,10 @@ app.addEventListener("click", event => {
     state.search = "";
   }
 });
-window.addEventListener("hashchange", () => state.user ? render() : renderAuth());
+window.addEventListener("hashchange", () => {
+  if (cloud && location.hash.startsWith("#join=")) return location.reload();
+  state.user ? render() : renderAuth();
+});
 window.addEventListener("ask-file", () => {
   history.pushState(null, "", "#chat");
   render();

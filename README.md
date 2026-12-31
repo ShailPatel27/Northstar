@@ -12,6 +12,8 @@ Northstar is a document library and question-answering workspace for teams. Use 
 4. Search filenames, groups, uploaders or extracted text. Click a filename for a text preview. Star files to keep them on the overview.
 5. Select **Ask about this file** or choose a scope above the assistant input. Verify key details by opening the sources. Enter sends a message and Shift+Enter adds a line. Rename, search, export or delete a private conversation.
 
+Use the search icon or **Ctrl+K** (**⌘K** on Mac) anywhere in the workspace to jump to a document, group or chat by name. Use the arrow keys and Enter to open a result.
+
 Deleting a file or revoking group access hides previous answers that used the affected documents when history is reloaded. It cannot recall downloaded files or exports.
 
 ## Hosted deployment
