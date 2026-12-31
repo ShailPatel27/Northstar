@@ -83,4 +83,6 @@ When you reload a chat, Northstar checks access again. If a source was deleted o
 | [backend/](backend/) | Independent Python service using FastAPI, SQLite, Chroma, LangGraph and Gemini |
 | [sample_docs/](sample_docs/) | Synthetic engineering handbook, leave policy and expense policy used in the demo |
 
-Built by [Shail Patel](https://github.com/ShailPatel27).
+## License
+
+Built by [Shail Patel](https://github.com/ShailPatel27) and released under the [MIT License](LICENSE).
