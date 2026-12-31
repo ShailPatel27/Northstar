@@ -46,8 +46,8 @@ Each demo includes its own [three sample documents](sample_docs/) and expires af
 The quickest way to explore the code is the local Cloudflare Worker. Use **Node.js 24** and **npm**. Local development uses simulated storage and needs no AI key.
 
 ```sh
-git clone https://github.com/ShailPatel27/northstar.git
-cd northstar/cloud
+git clone https://github.com/ShailPatel27/Northstar.git
+cd Northstar/cloud
 npm ci
 npm run db:local
 npm run dev
