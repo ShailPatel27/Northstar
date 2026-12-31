@@ -1,4 +1,4 @@
-import { json, now, field, requireThat, secret, digest } from "./common.js";
+import { json, field, requireThat, secret, digest } from "./common.js";
 
 async function team(db, user, path, method, data) {
   const admin = user.role === "admin";
@@ -10,8 +10,9 @@ async function team(db, user, path, method, data) {
   }
   requireThat(admin, 403, "Administrator access required.");
   if (path === "/admin/users" && method === "GET") {
-    const people = await db.all(`SELECT id,email,full_name,role,department,created_at FROM users
-      WHERE workspace=? ORDER BY full_name`, user.workspace);
+    const people = await db.all(`SELECT u.id,u.email,u.full_name,p.role,u.department,p.joined_at AS created_at
+      FROM workspace_people p JOIN users u ON u.id=p.user_id
+      WHERE p.workspace=? ORDER BY u.full_name`, user.workspace);
     const memberships = await db.all(`SELECT m.user_id,g.id,g.name FROM memberships m
       JOIN groups g ON m.group_id=g.id WHERE g.workspace=?`, user.workspace);
     return json(people.map(person => ({
@@ -48,7 +49,8 @@ async function team(db, user, path, method, data) {
   }
   const add = method === "POST" && !memberId;
   requireThat(action === "members" && (add || (method === "DELETE" && memberId)), 405, "Invalid operation.");
-  const member = await db.one("SELECT id,email FROM users WHERE workspace=? AND id=?",
+  const member = await db.one(`SELECT u.id,u.email FROM workspace_people p JOIN users u ON u.id=p.user_id
+    WHERE p.workspace=? AND p.user_id=?`,
     user.workspace, Number(add ? data.user_id : memberId) || 0);
   requireThat(member, 404, "User unavailable.");
   await db.batch([db.sql(add ? "INSERT OR IGNORE INTO memberships VALUES(?,?)" :

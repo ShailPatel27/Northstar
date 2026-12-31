@@ -154,7 +154,7 @@ def show_login():
 
             with signup_tab:
                 with st.form("signup_form"):
-                    full_name = st.text_input("Full name", placeholder="Jordan Lee")
+                    full_name = st.text_input("Full name", placeholder="Your full name")
                     new_email = st.text_input("Work email", key="signup_email", placeholder="you@company.com")
                     department = st.text_input("Department", key="signup_department", placeholder="Engineering")
                     new_password = st.text_input(

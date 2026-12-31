@@ -7,10 +7,12 @@ Northstar is a document library and question-answering workspace for teams. Use 
 ## First steps
 
 1. Create an account to start your own workspace. Choose whether to include sample documents. Your first group is called Team.
-2. In **Administration**, create another group or use **Invite** on a group. Send the generated link privately to a new teammate. The link works once, expires in 24 hours and grants that group’s permissions to the new employee account. Each email can belong to one workspace. Sign out before accepting a different account’s invite.
+2. In **Administration**, create another group or use **Invite** on a group. Share the single-use link privately. It expires in 24 hours. Recipients can sign in, join with their current account, or create an account. Opening a link does not redeem it. Existing group members and administrators can open their own group without using the invitation.
 3. Upload a file in **Knowledge base** and select who can read it. Administrators see all documents in their workspace. Employees can share only with their own groups. The uploader or an administrator can delete a file.
 4. Search filenames, groups, uploaders or extracted text. Click a filename for a text preview. Star files to keep them on the overview.
 5. Select **Ask about this file** or choose a scope above the assistant input. Verify key details by opening the sources. Enter sends a message and Shift+Enter adds a line. Rename, search, export or delete a private conversation.
+
+If you belong to several workspaces, use the workspace selector at the top of the page to switch between them. Each tab remembers its selection. Your role, groups, files, and chat history are specific to the selected workspace. Joining a different workspace grants employee access there and preserves your original role.
 
 Use the search icon or **Ctrl+K** (**⌘K** on Mac) anywhere in the workspace to jump to a document, group or chat by name. Use the arrow keys and Enter to open a result.
 

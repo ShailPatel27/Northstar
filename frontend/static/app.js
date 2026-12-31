@@ -1,4 +1,4 @@
-import { cloud, app, state, icon, esc, initials, formatDate, selectChat, TOKEN_KEY, clearSession, request, loadWorkspace, toast, empty } from "./shared.js";
+import { cloud, app, state, icon, esc, initials, formatDate, selectChat, TOKEN_KEY, selectWorkspace, clearSession, request, loadWorkspace, toast, empty } from "./shared.js";
 import { renderDocuments, preview, fileName, downloadButton, download } from "./library.js";
 import { renderChat } from "./chat.js";
 import { findInWorkspace } from "./finder.js";
@@ -12,9 +12,70 @@ const nav = [
   ["admin", "users", "Administration", renderAdmin]
 ];
 
+let invitation;
+function exitInvitation() {
+  history.replaceState(null, "", location.pathname);
+  location.reload();
+}
+
+function invitationCard(title, body) {
+  document.title = "Team invitation | Northstar";
+  app.innerHTML = `<main class="auth-layout">
+    <section class="story">${brand}<div><h1>Company knowledge,<br>in one place.</h1></div></section>
+    <section class="auth-panel"><div class="auth-card">${brand}<h2>${esc(title)}</h2>
+    ${body}
+    <div class="switch"><button class="link" id="invite-exit">${state.token ? "Return to workspace" : "Back to sign in"}</button></div>
+    </div></section></main>`;
+  app.querySelector("#invite-exit").onclick = exitInvitation;
+}
+
+function changeWorkspace(id) {
+  selectWorkspace(id);
+  history.replaceState(null, "", location.pathname);
+  location.reload();
+}
+
+async function openInvitation() {
+  const invite = location.hash.slice("#join=".length);
+  invitationCard("Team invitation", `<p role="status">Checking your invitation…</p>`);
+  const body = JSON.stringify({ invite, signedIn: !!state.token });
+  try {
+    const details = await request("/invitations/preview", { method: "POST", body });
+    invitation = { invite, ...details };
+    const { account } = details;
+    if (!account) return renderAuth();
+    const joined = account.joinedWorkspace;
+    invitationCard(joined ? details.group : `Join ${details.group}`, `
+      <p>${joined ? "You already have access to this group." : esc(details.owner) + " invited you to join this group."}</p>
+      <div class="fields">
+        <div class="invite-identity"><small>Signed in as</small><strong>${esc(account.email)}</strong></div>
+        <p>${joined ? "This invitation is still available for a teammate." : "Your current workspace stays available. You can switch back at any time."}</p>
+        <p class="error" role="alert"></p>
+        <button class="btn primary" id="accept-invite">${joined ? "Open workspace" : "Join group"} ${icon("arrow")}</button>
+        <button class="link" id="different-account">Use another account</button>
+      </div>`);
+    app.querySelector("#different-account").onclick = () => renderAuth();
+    app.querySelector("#accept-invite").onclick = async event => {
+      if (joined) return changeWorkspace(joined);
+      const button = event.currentTarget;
+      button.disabled = true;
+      app.querySelector("#different-account").disabled = true;
+      try {
+        const { user } = await request("/invitations/accept", { method: "POST", body });
+        changeWorkspace(user.workspace);
+      } catch (error) {
+        if (!button.isConnected) return;
+        app.querySelector(".error").textContent = error.message;
+        button.disabled = app.querySelector("#different-account").disabled = false;
+      }
+    };
+  } catch (error) {
+    invitationCard("Invitation unavailable", `<p role="alert">${esc(error.message)}</p>`);
+  }
+}
+
 function renderAuth(signup = false) {
-  const invite = cloud && location.hash.match(/^#join=([a-f0-9]{64})$/)?.[1];
-  if (invite) signup = true;
+  const invite = invitation?.invite;
   document.title = `${signup ? "Create account" : "Sign in"} | Northstar`;
   app.innerHTML = `<main class="auth-layout">
     <section class="story">${brand}
@@ -22,32 +83,35 @@ function renderAuth(signup = false) {
         <p>Ask questions, find team documents, and follow every answer back to its source.</p></div>
     </section>
     <section class="auth-panel"><div class="auth-card">${brand}
-      <h2>${invite ? "Join your team" : signup ? "Create your account" : "Welcome back"}</h2>
-      <p>${invite ? "Create an account to accept this single-use invitation." : signup ? (cloud ? "Start a private workspace and invite your team." : "Your administrator can add you to groups after signup.") : "Sign in to your Northstar workspace."}</p>
+      <h2>${invite ? `Join ${esc(invitation.group)}` : signup ? "Create your account" : "Welcome back"}</h2>
+      <p>${invite ? `${esc(invitation.owner)} invited you to this group. ${signup ? "Create an account to join." : "Sign in to accept with your existing account."}` : signup ? (cloud ? "Start a private workspace and invite your team." : "Your administrator can add you to groups after signup.") : "Sign in to your Northstar workspace."}</p>
       <form id="auth-form" class="fields">
-        ${signup ? `<label>Full name<input autocomplete="name" name="full_name" required minlength="2" maxlength="100" placeholder="Jordan Lee"></label>
+        ${signup ? `<label>Full name<input autocomplete="name" name="full_name" required minlength="2" maxlength="100" placeholder="Your full name"></label>
           <label>Department (optional)<input name="department" maxlength="100" placeholder="e.g. Engineering"></label>` : ""}
         <label>Work email<input type="email" autocomplete="email" name="email" placeholder="you@company.com" required maxlength="254"></label>
         <label>Password<span class="password">
           <input type="password" autocomplete="${signup ? "new-password" : "current-password"}" name="password"
             placeholder="${signup ? "At least 8 characters" : "Enter your password"}" minlength="${signup ? 8 : 1}" maxlength="128" required>
           <button type="button" class="link" id="show-password">Show</button></span></label>
-        ${invite ? `<input name="invite" type="hidden" value="${invite}">` : signup && cloud ?
+        ${invite ? `<input name="invite" type="hidden" value="${esc(invite)}">` : signup && cloud ?
           `<label class="sample-choice"><input name="samples" type="checkbox" value="yes" checked> Include three sample documents</label>` : ""}
         ${signup && cloud ? `<small>Public prototype. Cloudflare processes uploads and questions. Use non-sensitive files only.</small>` : ""}
         <p class="error" role="alert"></p>
-        <button class="btn primary" type="submit">${signup ? "Create account" : "Sign in"} ${icon("arrow")}</button>
+        <button class="btn primary" type="submit">${invite ? (signup ? "Create account and join" : "Sign in and join") : signup ? "Create account" : "Sign in"} ${icon("arrow")}</button>
       </form>
-      ${!signup && cloud ? `<button class="btn try-demo" id="demo">${icon("spark")} Explore a sample workspace</button>
+      ${!signup && cloud && !invite ? `<button class="btn try-demo" id="demo">${icon("spark")} Explore a sample workspace</button>
         <small class="demo-info">No account needed · Resets after 24 hours</small>` : ""}
       <div class="switch">${signup ? "Already have an account?" : "New to Northstar?"}
         <button class="link" id="auth-switch">${signup ? "Sign in" : "Create an account"}</button></div>
+      ${invite ? `<div class="switch"><button class="link" id="invite-exit">Cancel invitation</button></div>` : ""}
     </div></section></main>`;
+  if (invite) app.querySelector("#invite-exit").onclick = exitInvitation;
   const form = app.querySelector("form");
   const toggle = app.querySelector("#auth-switch");
   toggle.onclick = () => {
-    if (invite) history.replaceState(null, "", location.pathname);
+    const email = form.elements.email.value;
     renderAuth(!signup);
+    app.querySelector("form").elements.email.value = email;
   };
   app.querySelector("#show-password").onclick = event => {
     const field = form.elements.password;
@@ -67,10 +131,11 @@ function renderAuth(signup = false) {
       const result = await request(trial ? "/auth/demo" : signup ? "/auth/signup" : "/auth/login", {
         method: "POST", body: JSON.stringify(trial ? {} : Object.fromEntries(new FormData(form)))
       });
-      if (invite) history.replaceState(null, "", location.pathname);
       state.token = cloud ? crypto.randomUUID() : result.access_token;
       localStorage.setItem(TOKEN_KEY, state.token);
-      selectChat(null);
+      if (invite) return changeWorkspace(result.user.workspace);
+      if (cloud) selectWorkspace(result.user.workspace);
+      else selectChat(null);
       await boot();
     } catch (problem) {
       error.textContent = problem.message;
@@ -87,7 +152,7 @@ function renderDashboard(content) {
   const hour = new Date().getHours();
   const docs = state.documents.slice(0, 5);
   content.innerHTML = `<div class="heading"><div>
-      <h1>Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, ${first}</h1>
+      <h1>${state.user.demo ? "Explore Northstar" : `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, ${first}`}</h1>
       <p>${state.user.demo ? "Sample workspace · Changes expire in 24 hours" : "Here’s what’s available in your workspace."}</p></div>
       ${state.user.demo ? `<button id="leave-demo" class="btn primary">Create my workspace ${icon("arrow")}</button>` : state.groups.length ? `<button id="quick-upload" class="btn">${icon("upload")} Upload documents</button>` : ""}</div>
     <section class="banner"><h2>${icon("spark")} Ask Northstar</h2>
@@ -148,6 +213,17 @@ function renderDashboard(content) {
   });
 }
 
+function workspacePicker() {
+  const options = state.user.workspaces;
+  if (!options || options.length < 2) return "<span>Workspace</span>";
+  return `<label class="workspace-picker">${icon("users")}
+    <select aria-label="Switch workspace" id="workspace-picker">${options.map(item => {
+      const name = item.role === "admin" ? "My workspace" : `${item.owner}’s workspace`;
+      const duplicate = options.some(other => other.id !== item.id && item.role === other.role && item.owner === other.owner);
+      return `<option value="${esc(item.id)}" ${item.id === state.user.workspace ? "selected" : ""}>${esc(name)}${duplicate ? ` · ${esc(item.id.slice(0, 6))}` : ""}</option>`;
+    }).join("")}</select></label>`;
+}
+
 function render(question = "") {
   if (!state.user) return;
   const pages = nav.filter(([page]) => page !== "admin" || state.user.role === "admin");
@@ -164,11 +240,12 @@ function render(question = "") {
         <small>${esc(state.user.role === "admin" ? "Workspace admin" : state.user.department || "Employee")}</small></div>
         <button class="icon-btn" aria-label="Sign out" title="Sign out" id="logout">${icon("logout")}</button></div>
     </aside>
-    <main><header class="topbar"><span>Workspace</span>${icon("chevron")}<strong>${label}</strong>
+    <main><header class="topbar">${workspacePicker()}${icon("chevron")}<strong>${label}</strong>
       <button class="icon-btn" id="finder-open" title="Search workspace (Ctrl+K)" aria-label="Search workspace">${icon("search")}<span>Search workspace</span><kbd>Ctrl K</kbd></button>
       <button class="icon-btn" id="refresh" title="Refresh workspace" aria-label="Refresh workspace">${icon("refresh")}</button></header>
       <div id="page-content"></div>
     </main></div>`;
+  app.querySelector("#workspace-picker")?.addEventListener("change", event => changeWorkspace(event.target.value));
   app.querySelector("#logout").onclick = logout;
   app.querySelector("#finder-open").onclick = openFinder;
   app.querySelector("#refresh").onclick = async event => {
@@ -219,7 +296,7 @@ app.addEventListener("click", event => {
   }
 });
 window.addEventListener("hashchange", () => {
-  if (cloud && location.hash.startsWith("#join=")) return location.reload();
+  if (invitation || (cloud && location.hash.startsWith("#join="))) return location.reload();
   state.user ? render() : renderAuth();
 });
 window.addEventListener("ask-file", () => {
@@ -248,7 +325,7 @@ async function logout() {
 }
 
 async function boot() {
-  if (cloud && location.hash.startsWith("#join=")) return renderAuth(true);
+  if (cloud && location.hash.startsWith("#join=")) return openInvitation();
   if (!state.token) return renderAuth();
   try { await loadWorkspace(); render(); }
   catch (error) {

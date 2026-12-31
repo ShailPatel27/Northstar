@@ -464,3 +464,20 @@ input[type=checkbox] { width: 17px; height: 17px; flex: none; accent-color: var(
   .profile .avatar { display: none; }
   .topbar { right: 52px; }
 }
+
+/* Invitations and workspace selection */
+.invite-identity { padding: 14px 16px; background: var(--soft); border-radius: 10px; }
+.auth-card > .fields { margin-top: 24px; }
+.auth-card > .fields p { font-size: 14px; }
+.workspace-picker { display: flex; align-items: center; gap: 5px; color: var(--blue); max-width: min(34%, 280px); }
+.workspace-picker select { padding: 8px 6px; color: #263959; border: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+@media (max-width: 800px) {
+  .workspace:has(.workspace-picker) .sidebar .brand { font-size: 0; gap: 0; }
+  .topbar:has(.workspace-picker) { left: 58px; }
+  .topbar > .workspace-picker { display: flex; max-width: calc(100% - 78px); }
+  .workspace-picker .icon { display: none; }
+  .workspace-picker select { font-size: 13px; }
+}
+@media (max-width: 400px) {
+  .topbar:has(.workspace-picker) { left: 48px; }
+}

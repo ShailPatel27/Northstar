@@ -8,9 +8,10 @@ const account = () => ({
 });
 function client() {
   let cookie = "";
-  return async (path, method = "GET", data, expected = 200) => {
+  return async (path, method = "GET", data, expected = 200, workspace) => {
     const form = data instanceof FormData;
     const headers = { Origin: origin, "X-Northstar": "1", Cookie: cookie };
+    if (workspace) headers["X-Northstar-Workspace"] = workspace;
     if (data && !form) headers["Content-Type"] = "application/json";
     const response = await fetch(`${origin}/northstar/api${path}`, {
       method, headers, body: form ? data : JSON.stringify(data)
@@ -29,6 +30,7 @@ test("demo content, favorites and private chats", async () => {
   const guest = client();
   await guest("/auth/demo", "POST", {}, 201);
   assert.equal((await guest("/me")).demo, true);
+  assert.equal((await guest("/me")).full_name, "Demo User");
   const [file] = await guest("/search?q=approval");
   await guest(`/documents/${file.id}/favorite`, "PUT");
   assert.equal((await guest("/documents")).filter(d => d.favorite).length, 1);
@@ -73,4 +75,55 @@ test("account isolation, single-use invites, file access and revocation", async 
   await member(`${path}/download`, "GET", undefined, 404);
   await member("/chat", "POST", { question: "What about renewals?", document_id: doc.id }, 409);
   await admin(path, "DELETE");
+});
+
+test("existing accounts can sign in or accept in-session without transferring ownership or chat history", async () => {
+  const host = client(), guest = client();
+  const credentials = { ...account(), samples: "yes" };
+  const home = (await guest("/auth/signup", "POST", credentials, 201)).user.workspace;
+  const target = (await host("/auth/signup", "POST", { ...account(), samples: "yes" }, 201)).user.workspace;
+  const [group] = await host("/groups");
+  const link = async id => ({ invite: (await host(`/groups/${id}/invite`, "POST", {}, 201)).token });
+  const invite = await link(group.id);
+  const personal = await guest("/chat", "POST", { question: "Annual leave?" });
+  await guest("/documents", "GET", undefined, 403, target);
+  const preview = { ...invite, signedIn: true };
+  assert.equal((await host("/invitations/preview", "POST", preview)).account.joinedWorkspace, target);
+  assert.equal((await guest("/invitations/preview", "POST", preview)).account.joinedWorkspace, null);
+  assert.equal((await client()("/invitations/preview", "POST", preview)).account, undefined);
+  await host("/invitations/accept", "POST", invite);
+  assert.equal((await host("/me")).role, "admin");
+  assert.equal((await guest("/invitations/preview", "POST", invite)).group, group.name);
+  const existing = await guest("/auth/login", "POST", { ...credentials, invite: invite.invite });
+  assert.equal(existing.user.workspace, target);
+  assert.equal(existing.user.role, "employee");
+  await host("/invitations/accept", "POST", invite, 422);
+  const team = (path, method = "GET", body, status = 200) => guest(path, method, body, status, target);
+  assert.equal((await team("/me")).workspaces.length, 2);
+  assert.equal((await team("/me")).role, "employee");
+  await team("/admin/users", "GET", undefined, 403);
+  assert.deepEqual(await team("/conversations"), []);
+  await team(`/conversations/${personal.conversation_id}`, "GET", undefined, 404);
+  await team("/chat", "POST", { question: "Follow-up", conversation_id: personal.conversation_id }, 404);
+  const teamChat = await team("/chat", "POST", { question: "What expenses?" });
+  assert.equal((await team("/conversations"))[0].id, teamChat.conversation_id);
+  await guest(`/conversations/${teamChat.conversation_id}`, "GET", undefined, 404);
+  assert.equal((await guest("/conversations"))[0].id, personal.conversation_id);
+  assert.equal((await guest("/me")).workspace, home);
+  assert.equal((await guest("/me")).role, "admin");
+  const people = await host("/admin/users");
+  const employee = people.find(person => person.id === existing.user.id);
+  assert.equal(employee.role, "employee");
+  assert.deepEqual(employee.groups.map(g => g.id), [group.id]);
+  const group2 = await host("/groups", "POST", { name: "Second group" }, 201);
+  const secondInvite = await link(group2.id);
+  const result = await guest("/invitations/accept", "POST", secondInvite);
+  assert.equal(result.user.workspace, target);
+  assert.equal((await team("/groups")).length, 2);
+  assert.equal((await guest("/groups")).length, 1);
+  await host(`/groups/${group.id}/members/${employee.id}`, "DELETE");
+  assert.deepEqual(await team("/documents"), []);
+  assert.equal((await guest("/documents")).length, 3);
+  await host(`/groups/${group.id}/members`, "POST", { user_id: employee.id }, 201);
+  assert.equal((await team("/documents")).length, 3);
 });

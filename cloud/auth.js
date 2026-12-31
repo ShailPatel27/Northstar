@@ -10,7 +10,7 @@ function passwordHash(password, salt = secret()) {
 
 function profile(user) {
   const { id, full_name, department, role, email } = user;
-  return { id, full_name, department, role, email, demo: !!user.expires };
+  return { id, full_name, department, role, email, workspace: user.workspace, demo: !!user.expires };
 }
 
 function cookie(request, value, ttl) {
@@ -23,35 +23,102 @@ function sessionId(request) {
   return digest(raw?.[1] || "");
 }
 
-async function authenticate(request, db) {
-  const user = await db.one(`SELECT u.id,u.workspace,u.email,u.full_name,u.department,u.role,w.expires
+async function authenticate(request, db, optional = false) {
+  const account = await db.one(`SELECT u.id,u.workspace AS home,u.email,u.full_name,u.department,w.expires
     FROM sessions s JOIN users u ON s.user_id=u.id JOIN workspaces w ON u.workspace=w.id
     WHERE s.digest=? AND s.expires>? AND (w.expires IS NULL OR w.expires>?)`,
   sessionId(request), Date.now(), Date.now());
-  requireThat(user, 401, "Sign in to continue.");
-  return user;
+  if (!account && optional) return null;
+  requireThat(account, 401, "Sign in to continue.");
+  const workspace = request.headers.get("X-Northstar-Workspace") || account.home;
+  const grant = await db.one("SELECT role FROM workspace_people WHERE user_id=? AND workspace=?", account.id, workspace);
+  requireThat(grant, 403, "You do not have access to this workspace.");
+  return { ...account, workspace, role: grant.role };
+}
+
+async function me(db, user) {
+  const workspaces = await db.all(`SELECT p.workspace AS id,p.role,owner.full_name AS owner
+    FROM workspace_people p JOIN users owner ON owner.workspace=p.workspace AND owner.role='admin'
+    WHERE p.user_id=? ORDER BY p.workspace=? DESC, p.joined_at`, user.id, user.home);
+  return json({ ...profile(user), workspaces });
+}
+
+const unavailable = "This invitation has expired or has already been used.";
+async function invitation(db, token) {
+  requireThat(typeof token === "string" && /^[0-9a-f]{64}$/.test(token), 422, "This invitation link is incomplete or invalid.");
+  const key = digest(token);
+  const group = await db.one(`SELECT g.id,g.name,g.workspace,u.full_name AS owner
+    FROM invites i JOIN groups g ON i.group_id=g.id
+    JOIN users u ON u.workspace=g.workspace AND u.role='admin'
+    WHERE i.digest=? AND i.expires>?`, key, Date.now());
+  requireThat(group, 422, unavailable);
+  return { group, key };
+}
+
+async function groupAccess(db, user, group) {
+  const grant = await db.one("SELECT role FROM workspace_people WHERE user_id=? AND workspace=?", user.id, group.workspace);
+  const role = grant?.role || "employee";
+  const alreadyJoined = role === "admin" || !!await db.one(
+    "SELECT 1 FROM memberships WHERE user_id=? AND group_id=?", user.id, group.id);
+  return { role, alreadyJoined };
+}
+
+async function previewInvitation(db, request, data) {
+  const { group } = await invitation(db, data.invite);
+  const info = { group: group.name, owner: group.owner };
+  const user = data.signedIn ? await authenticate(request, db, true) : null;
+  if (user && !user.expires) {
+    const { alreadyJoined } = await groupAccess(db, user, group);
+    info.account = { email: user.email, joinedWorkspace: alreadyJoined ? group.workspace : null };
+  }
+  return json(info);
+}
+
+async function acceptInvite(db, user, token) {
+  requireThat(!user.expires, 403, "Sign in with a permanent account to join a group.");
+  const { group, key } = await invitation(db, token);
+  const home = user.home || user.workspace;
+  const { role, alreadyJoined } = await groupAccess(db, user, group);
+  // Opening your own link must not spend the invitation.
+  if (!alreadyJoined) {
+    const timestamp = now();
+    const valid = "FROM invites WHERE digest=? AND group_id=? AND expires>?";
+    const args = [key, group.id, Date.now()];
+    // All writes depend on the same live invite inside a single D1 transaction.
+    // A concurrent redemption that already deleted it leaves every statement a no-op.
+    const ops = [];
+    if (group.workspace !== home) {
+      ops.push(db.sql(`INSERT OR IGNORE INTO joined_workspaces SELECT ?,?,? ${valid}`,
+        user.id, group.workspace, timestamp, ...args));
+    }
+    ops.push(db.sql(`INSERT OR IGNORE INTO memberships SELECT ?,group_id ${valid}`, user.id, ...args),
+      db.sql(`INSERT INTO events(workspace,actor,action,details,created_at)
+        SELECT ?,?,'invitation_accepted',?,? ${valid}`, group.workspace, user.email, group.name, timestamp, ...args),
+      db.sql(`DELETE ${valid}`, ...args));
+    const results = await db.batch(ops);
+    requireThat(results.at(-1).meta.changes === 1, 422, unavailable);
+  }
+  return { ...user, home, workspace: group.workspace, role };
 }
 
 async function register(db, payload, demo) {
-  const name = demo ? "Alex Morgan" : field(payload.full_name, "Name", 2, 100);
+  const name = demo ? "Demo User" : field(payload.full_name, "Name", 2, 100);
   const email = demo ? `${crypto.randomUUID()}@demo.invalid` : field(payload.email, "Email", 5, 254).toLowerCase();
   requireThat(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 422, "Enter a valid email address.");
   const department = field(payload.department, "Department", 0, 100);
   const invite = field(payload.invite, "Invitation", 0, 64);
-  const key = digest(invite);
   if (!demo) requireThat(typeof payload.password === "string" && payload.password.length >= 8 &&
     payload.password.length <= 128, 422, "Use a password with 8–128 characters.");
   const password = demo ? null : passwordHash(payload.password);
   const workspace = crypto.randomUUID();
   const ops = [];
   if (invite) {
-    const group = await db.one("SELECT group_id FROM invites WHERE digest=? AND expires>?", key, Date.now());
-    requireThat(group, 422, "This invitation has expired or has already been used.");
+    const { group, key } = await invitation(db, invite);
     // Resolve the workspace inside the batch so concurrent redemptions cannot both succeed.
     ops.push(db.sql(`INSERT INTO users(workspace,email,full_name,department,role,password,created_at)
       VALUES((SELECT g.workspace FROM invites i JOIN groups g ON g.id=i.group_id WHERE i.digest=? AND i.expires>?),
       ?,?,?,'employee',?,?)`, key, Date.now(), email, name, department, password, now()),
-    db.sql("INSERT INTO memberships VALUES((SELECT id FROM users WHERE email=?),?)", email, group.group_id),
+    db.sql("INSERT INTO memberships VALUES((SELECT id FROM users WHERE email=?),?)", email, group.id),
     db.sql("DELETE FROM invites WHERE digest=?", key));
   } else {
     ops.push(db.sql("INSERT INTO workspaces VALUES(?,?)", workspace, demo ? Date.now() + DAY : null),
@@ -85,6 +152,7 @@ async function auth(request, action, data, db) {
     const candidate = passwordHash(password, stored.split(":")[0] || secret());
     requireThat(stored && timingSafeEqual(new TextEncoder().encode(stored), new TextEncoder().encode(candidate)),
       401, "Email or password is incorrect.");
+    if (data.invite) user = await acceptInvite(db, user, data.invite);
   } else {
     user = action === "demo" ? await register(db, {}, true) : await register(db, data, false);
   }
@@ -97,4 +165,4 @@ async function auth(request, action, data, db) {
   ]);
   return json({ user: profile(user) }, action === "login" ? 200 : 201, { "Set-Cookie": cookie(request, token, ttl) });
 }
-export { auth, authenticate, profile };
+export { auth, authenticate, profile, me, previewInvitation, acceptInvite };

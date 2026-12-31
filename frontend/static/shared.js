@@ -30,26 +30,45 @@ function selectChat(id) {
   else localStorage.removeItem(CHAT_KEY);
 }
 
+// Only the workspace choice is tab-specific. The login marker changes on account switch.
+function selectWorkspace(id) {
+  if (!cloud) return;
+  if (id) {
+    sessionStorage.setItem("northstar_workspace", id);
+    sessionStorage.setItem("northstar_session_marker", state.token);
+  } else {
+    sessionStorage.removeItem("northstar_workspace");
+    sessionStorage.removeItem("northstar_session_marker");
+  }
+  selectChat(null);
+}
+
 function clearSession() {
+  selectWorkspace(null);
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(CHAT_KEY);
   Object.assign(state, initialState());
   document.querySelector("dialog")?.close();
   document.querySelector("#toast-region").replaceChildren();
-  history.replaceState(null, "", location.pathname);
+  if (!location.hash.startsWith("#join=")) history.replaceState(null, "", location.pathname);
   window.dispatchEvent(new Event("signed-out"));
 }
 
 async function request(path, options = {}) {
   const token = state.token;
   const headers = new Headers(options.headers);
-  if (cloud) headers.set("X-Northstar", "1");
-  else if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (cloud) {
+    headers.set("X-Northstar", "1");
+    const workspace = sessionStorage.getItem("northstar_workspace");
+    if (workspace && token && sessionStorage.getItem("northstar_session_marker") === token) {
+      headers.set("X-Northstar-Workspace", workspace);
+    }
+  } else if (token) headers.set("Authorization", `Bearer ${token}`);
   if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const { download, ...init } = options;
   const response = await fetch(cloud ? `./api${path}` : path, { ...init, headers });
   if (token !== state.token) throw new Error("Your session changed.");
-  if (response.status === 401 && token) {
+  if (response.status === 401 && token && !path.startsWith("/auth/")) {
     clearSession();
     throw new Error("Session expired. Please sign in again.");
   }
@@ -134,4 +153,4 @@ function dialog(title, fields, action, save, destructive = false) {
 }
 
 export { cloud, app, state, icon, esc, initials, count, searchField, formatDate, selectChat,
-  TOKEN_KEY, clearSession, request, loadWorkspace, toast, empty, dialog };
+  TOKEN_KEY, selectWorkspace, clearSession, request, loadWorkspace, toast, empty, dialog };

@@ -55,8 +55,8 @@ async function ask(db, user, env, data) {
   const id = data.conversation_id ? field(data.conversation_id, "Chat", 1, 64) : crypto.randomUUID();
   let previous;
   if (data.conversation_id) {
-    const last = await db.one(`SELECT t.question FROM turns t JOIN threads h ON h.id=t.thread
-      WHERE h.id=? AND h.user_id=? ORDER BY t.id DESC LIMIT 1`, id, user.id);
+    const last = await db.one(`SELECT t.question FROM turns t JOIN workspace_threads h ON h.id=t.thread
+      WHERE h.id=? AND h.user_id=? AND h.workspace=? ORDER BY t.id DESC LIMIT 1`, id, user.id, user.workspace);
     requireThat(last, 404, "Conversation unavailable.");
     previous = last.question;
   }
@@ -68,6 +68,8 @@ async function ask(db, user, env, data) {
   await db.batch([
     data.conversation_id ? db.sql("UPDATE threads SET updated_at=? WHERE id=? AND user_id=?", timestamp, id, user.id)
       : db.sql("INSERT INTO threads VALUES(?,?,?,?,?)", id, user.id, question.slice(0, 80), timestamp, timestamp),
+    ...(!data.conversation_id && user.workspace !== user.home
+      ? [db.sql("INSERT INTO joined_threads VALUES(?,?)", id, user.workspace)] : []),
     db.sql("INSERT INTO turns(thread,question,answer,sources) VALUES(?,?,?,?)", id, question, text, JSON.stringify(sources)),
     db.log(user, "chat_query")
   ]);
@@ -76,8 +78,8 @@ async function ask(db, user, env, data) {
 
 async function conversations(db, user, id, method, data) {
   if (!id && method === "GET") return json(await db.all(`SELECT id,title,created_at,updated_at
-    FROM threads WHERE user_id=? ORDER BY updated_at DESC`, user.id));
-  const thread = await db.one("SELECT id FROM threads WHERE id=? AND user_id=?", id, user.id);
+    FROM workspace_threads WHERE user_id=? AND workspace=? ORDER BY updated_at DESC`, user.id, user.workspace));
+  const thread = await db.one("SELECT id FROM workspace_threads WHERE id=? AND user_id=? AND workspace=?", id, user.id, user.workspace);
   requireThat(thread, 404, "Conversation unavailable.");
   if (method === "DELETE") {
     await db.batch([db.sql("DELETE FROM threads WHERE id=? AND user_id=?", id, user.id), db.log(user, "conversation_deleted")]);

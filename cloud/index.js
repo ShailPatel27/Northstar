@@ -1,5 +1,5 @@
 import { ApiError, now, json, database, requireThat } from "./common.js";
-import { auth, authenticate, profile } from "./auth.js";
+import { auth, authenticate, profile, me, previewInvitation, acceptInvite } from "./auth.js";
 import { team } from "./team.js";
 import { ask, conversations } from "./chat.js";
 import { list, upload, documentAction, access } from "./library.js";
@@ -28,8 +28,14 @@ async function api(request, env, url, path) {
     }
   }
   if (signingIn && method === "POST") return auth(request, path.split("/")[2], data, db);
+  if (path === "/invitations/preview" && method === "POST") {
+    return previewInvitation(db, request, data);
+  }
   const user = await authenticate(request, db);
-  if (path === "/me" && method === "GET") return json(profile(user));
+  if (path === "/invitations/accept" && method === "POST") {
+    return json({ user: profile(await acceptInvite(db, user, data.invite)) });
+  }
+  if (path === "/me" && method === "GET") return me(db, user);
   if (path.startsWith("/admin/") || path.startsWith("/groups")) return team(db, user, path, method, data);
   if (uploading) return upload(request, db, user, env);
   if (path === "/documents" && method === "GET") return json(await list(db, user));

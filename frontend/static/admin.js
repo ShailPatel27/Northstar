@@ -33,7 +33,7 @@ function groups(target) {
       const invite = await request(`/groups/${button.dataset.invite}/invite`, { method: "POST" });
       if (!button.isConnected) return;
       const link = new URL(`#join=${invite.token}`, location.href);
-      const form = dialog("Invite a teammate", `<p>Send this link privately. It gives one new account access to this group and expires in 24 hours.</p>
+      const form = dialog("Invite a teammate", `<p>Send this link privately. One person can sign in or create an account to join this group. The link expires in 24 hours.</p>
         <label>Invitation link<input name="url" readonly value="${esc(link.href)}"></label>`, "Copy link", async () => {
         await navigator.clipboard.writeText(link.href);
         toast("Invitation copied.");
