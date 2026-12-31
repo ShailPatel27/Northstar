@@ -66,10 +66,12 @@ async function groupAccess(db, user, group) {
 async function previewInvitation(db, request, data) {
   const { group } = await invitation(db, data.invite);
   const info = { group: group.name, owner: group.owner };
-  const user = data.signedIn ? await authenticate(request, db, true) : null;
+  // A valid session cookie works even in a tab without a local login marker.
+  const user = await authenticate(request, db, true);
+  if (user?.expires) info.demo = true;
   if (user && !user.expires) {
     const { alreadyJoined } = await groupAccess(db, user, group);
-    info.account = { email: user.email, joinedWorkspace: alreadyJoined ? group.workspace : null };
+    info.account = { id: user.id, email: user.email, joinedWorkspace: alreadyJoined ? group.workspace : null };
   }
   return json(info);
 }

@@ -87,10 +87,14 @@ test("existing accounts can sign in or accept in-session without transferring ow
   const invite = await link(group.id);
   const personal = await guest("/chat", "POST", { question: "Annual leave?" });
   await guest("/documents", "GET", undefined, 403, target);
-  const preview = { ...invite, signedIn: true };
+  // The server must recognize a session with no client-side login hint.
+  const preview = { ...invite };
   assert.equal((await host("/invitations/preview", "POST", preview)).account.joinedWorkspace, target);
   assert.equal((await guest("/invitations/preview", "POST", preview)).account.joinedWorkspace, null);
   assert.equal((await client()("/invitations/preview", "POST", preview)).account, undefined);
+  const staleHint = { ...invite, signedIn: false };
+  assert.equal((await guest("/invitations/preview", "POST", staleHint)).account.email, credentials.email);
+  await client()("/invitations/accept", "POST", invite, 401);
   await host("/invitations/accept", "POST", invite);
   assert.equal((await host("/me")).role, "admin");
   assert.equal((await guest("/invitations/preview", "POST", invite)).group, group.name);
@@ -117,7 +121,8 @@ test("existing accounts can sign in or accept in-session without transferring ow
   assert.deepEqual(employee.groups.map(g => g.id), [group.id]);
   const group2 = await host("/groups", "POST", { name: "Second group" }, 201);
   const secondInvite = await link(group2.id);
-  const result = await guest("/invitations/accept", "POST", secondInvite);
+  await guest("/invitations/accept", "POST", { ...secondInvite, accountId: -1 }, 409);
+  const result = await guest("/invitations/accept", "POST", { ...secondInvite, accountId: employee.id });
   assert.equal(result.user.workspace, target);
   assert.equal((await team("/groups")).length, 2);
   assert.equal((await guest("/groups")).length, 1);

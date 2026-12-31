@@ -12,6 +12,8 @@ Northstar is a document library and question-answering workspace for teams. Use 
 4. Search filenames, groups, uploaders or extracted text. Click a filename for a text preview. Star files to keep them on the overview.
 5. Select **Ask about this file** or choose a scope above the assistant input. Verify key details by opening the sources. Enter sends a message and Shift+Enter adds a line. Rename, search, export or delete a private conversation.
 
+Already signed in? Open your invitation in that browser and select **Accept invitation**. If the link opens in a different browser, copy the link, then go to **Overview → Join group** in Northstar and paste it there. You can check the group and the account before you accept.
+
 If you belong to several workspaces, use the workspace selector at the top of the page to switch between them. Each tab remembers its selection. Your role, groups, files, and chat history are specific to the selected workspace. Joining a different workspace grants employee access there and preserves your original role.
 
 Use the search icon or **Ctrl+K** (**⌘K** on Mac) anywhere in the workspace to jump to a document, group or chat by name. Use the arrow keys and Enter to open a result.

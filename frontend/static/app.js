@@ -1,4 +1,4 @@
-import { cloud, app, state, icon, esc, initials, formatDate, selectChat, TOKEN_KEY, selectWorkspace, clearSession, request, loadWorkspace, toast, empty } from "./shared.js";
+import { cloud, app, state, icon, esc, initials, formatDate, selectChat, TOKEN_KEY, selectWorkspace, clearSession, request, loadWorkspace, toast, empty, dialog } from "./shared.js";
 import { renderDocuments, preview, fileName, downloadButton, download } from "./library.js";
 import { renderChat } from "./chat.js";
 import { findInWorkspace } from "./finder.js";
@@ -35,40 +35,81 @@ function changeWorkspace(id) {
   location.reload();
 }
 
+async function previewInvitation(invite) {
+  const details = await request("/invitations/preview", { method: "POST", body: JSON.stringify({ invite }) });
+  return { invite, ...details };
+}
+
+function showInvitation(details) {
+  const { invite, group, owner, account } = details;
+  if (!account) {
+    invitation = details;
+    state.user = null;
+    return renderAuth();
+  }
+  if (account.id !== state.user.id) return location.reload();
+  const joined = account.joinedWorkspace;
+  const form = dialog(joined ? group : `Join ${group}`, `
+    <p>${joined ? "You already have access to this group." : `${esc(owner)} invited you to join this group.`}</p>
+    <div class="invite-identity"><small>Signed in as</small><strong>${esc(account.email)}</strong></div>
+    <p>${joined ? "This invitation is still available for a teammate." : "You can switch back to your current workspace at any time."}</p>
+    <button type="button" class="link" id="different-account">Use another account</button>`,
+    joined ? "Open workspace" : "Accept invitation", async () => {
+      if (joined) return changeWorkspace(joined);
+      const { user } = await request("/invitations/accept", {
+        method: "POST", body: JSON.stringify({ invite, accountId: account.id })
+      });
+      changeWorkspace(user.workspace);
+    });
+  form.querySelector('[type="submit"]').id = "accept-invite";
+  const modal = form.closest("dialog");
+  form.querySelector("#different-account").onclick = () => {
+    invitation = details;
+    state.user = null;
+    modal.close();
+    renderAuth();
+  };
+  modal.addEventListener("close", () => {
+    if (state.user && location.hash === `#join=${invite}`) history.replaceState(null, "", location.pathname);
+  });
+}
+
+function pasteInvitation() {
+  dialog("Join group", `
+    <p>Paste your Northstar invite to review it before joining.</p>
+    <label>Invitation link<input name="link" required autofocus autocomplete="off" spellcheck="false"
+      placeholder="Paste a link or invite code"></label>`, "Review invitation", async (data, form) => {
+    const text = data.get("link").trim();
+    let invite = text;
+    if (!/^[0-9a-f]{64}$/.test(text)) {
+      const invalid = new Error("Paste the full Northstar invitation link.");
+      let url;
+      try { url = new URL(text, location.href); }
+      catch { throw invalid; }
+      if (url.origin !== location.origin || url.pathname.replace(/\/$/, "") !== "/northstar" ||
+        !/^#join=[0-9a-f]{64}$/.test(url.hash)) throw invalid;
+      invite = url.hash.slice("#join=".length);
+    }
+    const details = await previewInvitation(invite);
+    form.closest("dialog").close();
+    history.replaceState(null, "", `#join=${invite}`);
+    showInvitation(details);
+  });
+}
+
 async function openInvitation() {
   const invite = location.hash.slice("#join=".length);
-  invitationCard("Team invitation", `<p role="status">Checking your invitation…</p>`);
-  const body = JSON.stringify({ invite, signedIn: !!state.token });
   try {
-    const details = await request("/invitations/preview", { method: "POST", body });
-    invitation = { invite, ...details };
-    const { account } = details;
-    if (!account) return renderAuth();
-    const joined = account.joinedWorkspace;
-    invitationCard(joined ? details.group : `Join ${details.group}`, `
-      <p>${joined ? "You already have access to this group." : esc(details.owner) + " invited you to join this group."}</p>
-      <div class="fields">
-        <div class="invite-identity"><small>Signed in as</small><strong>${esc(account.email)}</strong></div>
-        <p>${joined ? "This invitation is still available for a teammate." : "Your current workspace stays available. You can switch back at any time."}</p>
-        <p class="error" role="alert"></p>
-        <button class="btn primary" id="accept-invite">${joined ? "Open workspace" : "Join group"} ${icon("arrow")}</button>
-        <button class="link" id="different-account">Use another account</button>
-      </div>`);
-    app.querySelector("#different-account").onclick = () => renderAuth();
-    app.querySelector("#accept-invite").onclick = async event => {
-      if (joined) return changeWorkspace(joined);
-      const button = event.currentTarget;
-      button.disabled = true;
-      app.querySelector("#different-account").disabled = true;
-      try {
-        const { user } = await request("/invitations/accept", { method: "POST", body });
-        changeWorkspace(user.workspace);
-      } catch (error) {
-        if (!button.isConnected) return;
-        app.querySelector(".error").textContent = error.message;
-        button.disabled = app.querySelector("#different-account").disabled = false;
+    const details = await previewInvitation(invite);
+    if (details.account) {
+      if (!state.token) {
+        state.token = crypto.randomUUID();
+        localStorage.setItem(TOKEN_KEY, state.token);
       }
-    };
+      await loadWorkspace();
+      render();
+    }
+    showInvitation(details);
   } catch (error) {
     invitationCard("Invitation unavailable", `<p role="alert">${esc(error.message)}</p>`);
   }
@@ -85,6 +126,7 @@ function renderAuth(signup = false) {
     <section class="auth-panel"><div class="auth-card">${brand}
       <h2>${invite ? `Join ${esc(invitation.group)}` : signup ? "Create your account" : "Welcome back"}</h2>
       <p>${invite ? `${esc(invitation.owner)} invited you to this group. ${signup ? "Create an account to join." : "Sign in to accept with your existing account."}` : signup ? (cloud ? "Start a private workspace and invite your team." : "Your administrator can add you to groups after signup.") : "Sign in to your Northstar workspace."}</p>
+      ${invite && invitation.demo ? "<p>A temporary demo can’t join a private group. Use a permanent account to accept.</p>" : ""}
       <form id="auth-form" class="fields">
         ${signup ? `<label>Full name<input autocomplete="name" name="full_name" required minlength="2" maxlength="100" placeholder="Your full name"></label>
           <label>Department (optional)<input name="department" maxlength="100" placeholder="e.g. Engineering"></label>` : ""}
@@ -103,9 +145,19 @@ function renderAuth(signup = false) {
         <small class="demo-info">No account needed · Resets after 24 hours</small>` : ""}
       <div class="switch">${signup ? "Already have an account?" : "New to Northstar?"}
         <button class="link" id="auth-switch">${signup ? "Sign in" : "Create an account"}</button></div>
-      ${invite ? `<div class="switch"><button class="link" id="invite-exit">Cancel invitation</button></div>` : ""}
+      ${invite ? `<div class="invite-copy"><p>Already signed in elsewhere? Paste this link in <strong>Overview → Join group</strong> there.</p>
+        <button class="link" id="copy-invite">Copy invite link</button></div>
+        <div class="switch"><button class="link" id="invite-exit">Cancel invitation</button></div>` : ""}
     </div></section></main>`;
-  if (invite) app.querySelector("#invite-exit").onclick = exitInvitation;
+  if (invite) {
+    app.querySelector("#invite-exit").onclick = exitInvitation;
+    app.querySelector("#copy-invite").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        toast("Invitation link copied.");
+      } catch { toast("Copy the invitation link from your address bar.", true); }
+    };
+  }
   const form = app.querySelector("form");
   const toggle = app.querySelector("#auth-switch");
   toggle.onclick = () => {
@@ -154,7 +206,11 @@ function renderDashboard(content) {
   content.innerHTML = `<div class="heading"><div>
       <h1>${state.user.demo ? "Explore Northstar" : `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, ${first}`}</h1>
       <p>${state.user.demo ? "Sample workspace · Changes expire in 24 hours" : "Here’s what’s available in your workspace."}</p></div>
-      ${state.user.demo ? `<button id="leave-demo" class="btn primary">Create my workspace ${icon("arrow")}</button>` : state.groups.length ? `<button id="quick-upload" class="btn">${icon("upload")} Upload documents</button>` : ""}</div>
+      ${state.user.demo ? `<button id="leave-demo" class="btn primary">Create my workspace ${icon("arrow")}</button>` :
+        `<div class="row overview-actions">
+          ${cloud ? `<button id="join-group" class="btn">${icon("plus")} Join group</button>` : ""}
+          ${state.groups.length ? `<button id="quick-upload" class="btn">${icon("upload")} Upload documents</button>` : ""}
+        </div>`}</div>
     <section class="banner"><h2>${icon("spark")} Ask Northstar</h2>
       ${docs.length ? `<form id="quick-ask" class="ask">
         <input required maxlength="4000" placeholder="Ask about your files…" aria-label="Ask Northstar">
@@ -186,6 +242,7 @@ function renderDashboard(content) {
     </div>
     <section class="group-links"><h3>Your groups</h3>
       ${state.groups.map(g => `<a class="tag" href="#documents" data-group="${g.id}">${esc(g.name)}</a>`).join("") || "No groups assigned"}</section>`;
+  content.querySelector("#join-group")?.addEventListener("click", pasteInvitation);
   content.querySelector("#leave-demo")?.addEventListener("click", async () => { await logout(); renderAuth(true); });
   content.querySelector("#all-starred")?.addEventListener("click", () => {
     Object.assign(state, { favoritesOnly: true, search: "", group: "" });
@@ -303,7 +360,10 @@ window.addEventListener("ask-file", () => {
   history.pushState(null, "", "#chat");
   render();
 });
-window.addEventListener("signed-out", () => renderAuth());
+window.addEventListener("signed-out", () => {
+  if (cloud && location.hash.startsWith("#join=")) return location.reload();
+  renderAuth();
+});
 window.addEventListener("chat-updated", () => {
   const chat = app.querySelector(".chat-layout");
   if (chat) {

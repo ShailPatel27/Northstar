@@ -466,9 +466,18 @@ input[type=checkbox] { width: 17px; height: 17px; flex: none; accent-color: var(
 }
 
 /* Invitations and workspace selection */
-.invite-identity { padding: 14px 16px; background: var(--soft); border-radius: 10px; }
-.auth-card > .fields { margin-top: 24px; }
-.auth-card > .fields p { font-size: 14px; }
+.overview-actions { flex-wrap: wrap; justify-content: flex-start; }
+.heading:has(.overview-actions) { flex-wrap: wrap; }
+.invite-identity { padding: 14px 16px; background: var(--soft); border-radius: 10px; overflow-wrap: anywhere; }
+.invite-identity strong { display: block; }
+.invite-copy { margin-top: 20px; padding: 14px; border-radius: 12px; background: var(--soft); font-size: 14px; text-align: center; }
+.invite-copy .link { margin: 8px auto 0; }
+@media (max-width: 380px) {
+  .overview-actions { gap: 6px; }
+  .overview-actions .btn { padding-inline: 9px; gap: 6px; }
+  .overview-actions .icon { display: none; }
+  dialog:has(#accept-invite) footer { padding-inline: 12px; gap: 6px; }
+}
 .workspace-picker { display: flex; align-items: center; gap: 5px; color: var(--blue); max-width: min(34%, 280px); }
 .workspace-picker select { padding: 8px 6px; color: #263959; border: 1px solid var(--line); font-size: 14px; font-weight: 600; }
 @media (max-width: 800px) {

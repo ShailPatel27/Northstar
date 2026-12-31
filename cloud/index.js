@@ -33,6 +33,8 @@ async function api(request, env, url, path) {
   }
   const user = await authenticate(request, db);
   if (path === "/invitations/accept" && method === "POST") {
+    requireThat(data.accountId === undefined || data.accountId === user.id, 409,
+      "Your account changed. Reopen the invitation to confirm which account to use.");
     return json({ user: profile(await acceptInvite(db, user, data.invite)) });
   }
   if (path === "/me" && method === "GET") return me(db, user);
