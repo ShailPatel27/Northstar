@@ -1,0 +1,8 @@
+app.py
+session_component/
+__pycache__/
+*.py
+*.pyc
+*.env
+*.jpeg
+assets/northstar logo no bg.png
